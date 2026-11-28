@@ -242,33 +242,3 @@ window.initExtension=async function(){
 };
 })();
 
-// Integrated workbook explorer: one industry selection, all workbook sheets.
-(()=>{
-const $=id=>document.getElementById(id), fmt=(v,d=6)=>typeof v==='number'?v.toLocaleString('ko-KR',{maximumFractionDigits:d}):String(v??'빈 셀');
-const descriptions={
-'A표_총거래표(생산자)':'국산과 수입을 합한 상품 거래액. 선택 상품의 공급·사용 내역입니다.',
-'A표_수입거래표(생산자)':'수입 상품의 산업별 사용 및 최종수요 내역입니다.',
-'A표_국산거래표(생산자)':'국내 생산 상품의 산업별 사용 및 최종수요 내역입니다.',
-'총투입계수(A)':'열 산업의 생산 1원당 필요한 전체 중간재 투입액입니다.',
-'수입투입계수(Am)':'열 산업의 생산 1원당 필요한 수입 중간재 투입액입니다.',
-'국산투입계수(Ad)':'열 산업의 생산 1원당 필요한 국산 중간재 투입액입니다.',
-'생산유발계수':'열 산업의 국산 최종수요 1원 증가에 따른 행 산업의 생산 증가액입니다.',
-'수입유발계수':'열 산업의 국산 최종수요 1원 증가에 따른 행 상품의 수입 증가액입니다.',
-'부가가치유발계수':'열 산업의 국산 최종수요 1원 증가에 따른 행 산업의 부가가치 증가액입니다.',
-'최종수요 항목별 생산유발액':'2023년 소비·투자·수출 등 항목별로 선택 산업에 유발된 생산액입니다.',
-'최종수요 항목별 수입유발액':'2023년 최종수요 항목별로 선택 상품에 유발된 수입액입니다.',
-'최종수요 항목별 부가가치유발액':'2023년 최종수요 항목별로 선택 산업에 유발된 부가가치액입니다.'};
-function node(tag,value){const e=document.createElement(tag);if(value!==undefined)e.textContent=value;return e;}
-let seq=0, cache=[], summaries=[];
-function mount(){if($('unified-explorer'))return;const root=$('explorer');
-root.querySelector('h2').textContent='1. 산업 종합 원자료 탐색';const intro=root.querySelector('p');intro.textContent='산업을 한 번 선택하면 12개 원자료 시트를 자동 조회합니다. 아래 계수는 2023년 기준 고정값입니다.';
-const div=node('div');div.id='unified-explorer';div.innerHTML='<label>산업 검색<input id="uni-search" placeholder="산업명 또는 코드"></label><label>분석 산업<select id="uni-sector" disabled></select></label><div id="uni-status" role="status">기본부문을 먼저 불러오세요.</div><div class="cards" id="uni-summary"></div><label>상대 산업 또는 최종수요 항목 검색<input id="uni-filter" placeholder="전체 표시"></label><div id="uni-tables"></div>';root.append(div);
-$('uni-search').disabled=true;$('uni-search').oninput=()=>{const old=$('uni-sector').value;fill(old);if($('uni-sector').value!==old)refresh();};$('uni-sector').onchange=refresh;$('uni-filter').oninput=render;
-}
-function fill(old){const q=$('uni-search').value.trim();const s=$('uni-sector');s.replaceChildren(...sectors.filter(x=>(x.code+' '+x.name).includes(q)).map(x=>{const o=node('option',x.code+' · '+x.name);o.value=x.code;return o;}));if([...s.options].some(o=>o.value===old))s.value=old;}
-function render(){const q=$('uni-filter').value.trim();const root=$('uni-tables');root.replaceChildren();for(const {sheet,data,error} of cache){const details=node('details');details.style.margin='14px 0';details.open=true;details.append(node('summary',sheet));details.append(node('p',descriptions[sheet]||'원자료'));if(error){details.append(node('p',error));root.append(details);continue;}details.append(node('p','단위: '+(sheet.includes('계수')?'계수 (원/원; 합계·지표 열은 명칭 확인)':'백만원 (비율 등 지표는 명칭 확인)')));const wrap=node('div');wrap.className='scroll';const table=node('table'),head=node('thead'),hr=node('tr');['열 코드','상대 산업 / 항목','원자료 값'].forEach(x=>hr.append(node('th',x)));head.append(hr);table.append(head);const body=node('tbody');for(const c of data.cells.filter(c=>(c.code+' '+c.name).includes(q))){const tr=node('tr');[c.code,c.name,fmt(c.value)].forEach(x=>tr.append(node('td',x)));body.append(tr);}table.append(body);wrap.append(table);details.append(wrap);root.append(details);}}
-async function refresh(){const token=++seq,code=$('uni-sector').value;cache=[];render();$('uni-summary').replaceChildren();if(!code){$('uni-status').textContent='일치하는 산업이 없습니다.';return;}const s=summaries.find(x=>x.code===code);if(s){for(const [label,key] of [['생산유발배수','production'],['부가가치유발배수','valueAdded'],['수입유발배수','imports'],['영향력계수','backward'],['감응도계수','forward']]){const card=node('div',label);card.className='card';card.append(node('strong',fmt(s[key])));$('uni-summary').append(card);}}$('uni-status').textContent='12개 원자료 자동 조회 중…';const sheets=workbookSheets;const result=await Promise.all(sheets.map(async sheet=>{try{const data=await call('explore',{sheet,row:code});if(data.selected!==code)throw Error('해당 산업 행 없음');return {sheet,data};}catch(e){return {sheet,error:e.message};}}));if(token!==seq)return;cache=result;render();$('uni-status').textContent=`${result.filter(x=>!x.error).length}/${sheets.length}개 원자료 조회 완료 · 선택 산업의 행 기준`;}
-const previous=window.initExtension;window.initExtension=async function(){mount();fill($('uni-sector').value);$('uni-sector').disabled=false;$('uni-search').disabled=false;try{const ext=await call('extension',null);summaries=ext.sectors;}catch(e){$('uni-status').textContent='계수 요약 조회 실패: '+e.message;}await previous();refresh();};
-// Mount after the existing deferred scripts have created the original controls.
-mount();
-})();
